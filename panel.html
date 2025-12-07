@@ -20,7 +20,6 @@
     <!-- Tabs -->
     <div class="tabs">
       <button class="tab-button active" data-tab="chat">Code Generator</button>
-      <button class="tab-button" data-tab="settings">Settings</button>
     </div>
 
     <!-- Code Generator (Chat) Tab -->
@@ -28,29 +27,11 @@
       <div class="generator-options" style="display: flex; gap: 16px; margin: 8px;">
         <div style="display: flex; flex-direction: column;">
           <div style="display: flex; gap: 16px;">
-            <label>
-              <input 
-                type="checkbox" 
-                name="javaGenerationMode" 
-                id="javaGenModeFeature"
-                value="FEATURE"
-                checked
-              />
-              Feature File
-            </label>
-            <label>
-              <input 
-                type="checkbox" 
-                name="javaGenerationMode" 
-                id="javaGenModePage"
-                value="PAGE"
-              />
-              Page Class
-            </label>
+            <label style="font-weight:bold; color:#38cf42ff;">Language Binding: <span style="color:white;">TypeScript</span></label>
+            <label style="font-weight:bold; color:#38cf42ff;">Browser Engine: <span style="color:white;">Playwright</span></label>
           </div>
         </div>
       </div>
-      <!-- End radio buttons row -->
 
       <div class="controls-section">
         <div class="button-container">
@@ -88,66 +69,7 @@
       </div>
     </div>
 
-    <!-- Settings Tab -->
-    <div id="settingsTab" class="tab-content">
-      <div class="settings-section">
-       
-        <!-- Language Binding -->
-        <div class="model-container">
-          <label for="languageBinding">Language Binding</label>
-          <select id="languageBinding">
-            <option value="java" selected>Java</option>
-            <option value="csharp">C#</option>
-            <option value="py">Python</option>
-            <option value="ts">TypeScript</option>
-          </select>
-        </div>
-        
-        <!-- Browser Engine -->
-        <div class="model-container">
-          <label for="browserEngine">Browser Engine</label>
-          <select id="browserEngine">
-            <option value="selenium" selected>Selenium</option>
-            <option value="playwright">Playwright</option>
-            <option value="cypress">Cypress</option>
-            <option value="puppeteer">Puppeteer</option>
-          </select>
-        </div>
 
-        <div class="model-container">
-          <label for="providerSelect">Select LLM Provider</label>
-          <select id="providerSelect">
-            <option value="" disabled selected>Choose provider</option>
-            <option value="groq">Groq</option>
-            <option value="openai">OpenAI</option>
-            <option value="claude">Claude</option>
-            <option value="testleaf">Testleaf</option>
-          </select>
-        </div>
-
-        <div class="model-container">
-          <label for="modelSelect">Select Model</label>
-          <select id="modelSelect" disabled>
-            <option value="" disabled selected>Choose model</option>
-          </select>
-        </div>
-
-        <div class="api-key-container" id="groqKeyContainer" style="display: none;">
-          <label for="groqApiKey">Groq API Key</label>
-          <input type="password" id="groqApiKey" class="api-key-input" placeholder="Enter your Groq API key">
-        </div>
-
-        <div class="api-key-container" id="openaiKeyContainer" style="display: none;">
-          <label for="openaiApiKey">OpenAI API Key</label>
-          <input type="password" id="openaiApiKey" class="api-key-input" placeholder="Enter your OpenAI API key">
-        </div>
-
-        <div class="api-key-container" id="testleafKeyContainer" style="display: none;">
-          <label for="testleafApiKey">Testleaf API Key</label>
-          <input type="password" id="testleafApiKey" class="api-key-input" placeholder="Enter your Testleaf API key">
-        </div>
-      </div>
-    </div>
   </div>
 
   <!-- Script references -->

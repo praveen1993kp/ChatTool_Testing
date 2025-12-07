@@ -153,18 +153,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             console.error('Error in TOGGLE_INSPECTOR:', error);
             sendResponse({ error: error.message });
         }
-        return true;
+        return false;
     }
     
     if (message.type === 'GET_SELECTED_DOM') {
         sendResponse({ dom: window.domObserver?.selectedElements || [] });
-        return true;
+        return false;
     }
     
     if (message.type === 'CLEANUP') {
         window.domObserver?.cleanup?.();
         sendResponse({ success: true });
-        return true;
+        return false;
     }
 });
 

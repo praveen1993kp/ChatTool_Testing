@@ -34,7 +34,7 @@ if (!window.elementInspector) {
             // Setup connection listener
             chrome.runtime.onConnect.addListener(this.handleConnection.bind(this));
 
-            // Listen for one-off messages
+            // Listen for one-off messages (synchronous responses)
             chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 try {
                     switch (message.type) {
@@ -47,22 +47,35 @@ if (!window.elementInspector) {
                             this.selectedElements.clear();
                             this.highlightedElement = null;
                             sendResponse({ success: true });
-                            break;
+                            return false;
 
                         case 'CLEANUP':
                             this.cleanup();
                             sendResponse({ success: true });
-                            break;
+                            return false;
+
+                        case 'TOGGLE_INSPECTOR':
+                            // Support one-off message toggle for inspector
+                            try {
+                                if (!this.isActive) this.startInspecting();
+                                else this.stopInspecting();
+                                sendResponse({ isActive: this.isActive, hasContent: this.selectedElements.size > 0 });
+                                return false;
+                            } catch (e) {
+                                console.error('TOGGLE_INSPECTOR handling error:', e);
+                                sendResponse({ error: e.message });
+                                return false;
+                            }
 
                         default:
                             // no-op
-                            break;
+                            sendResponse({});
+                            return false;
                     }
-                    return true; // Indicate async
                 } catch (error) {
                     console.error('Error handling message:', error);
-                    sendResponse({ error: error.message });
-                    return true;
+                    try { sendResponse({ error: error.message }); } catch (e) {}
+                    return false;
                 }
             });
         }

@@ -17,8 +17,7 @@ class ChatUI {
         // Language / Browser dropdown
 
         // Language / Browser dropdown
-        this.languageBindingSelect = document.getElementById('languageBinding');
-        this.browserEngineSelect   = document.getElementById('browserEngine');
+        // Language and engine are fixed: TypeScript + Playwright
 
         // Additional states
         this.selectedDomContent    = null;
@@ -26,8 +25,8 @@ class ChatUI {
         this.markdownReady         = false;
         this.codeGeneratorType     = 'SELENIUM_JAVA_PAGE_ONLY'; // default 
         this.tokenWarningThreshold = 10000;
-        this.selectedModel         = '';
-        this.selectedProvider      = '';
+        this.selectedModel         = 'llama-3.3-70b-versatile';
+        this.selectedProvider      = 'groq';
         this.generatedCode         = '';
 
         // Clear existing messages + add initial system message
@@ -66,25 +65,11 @@ class ChatUI {
         }
 
         // Load stored keys
-        chrome.storage.sync.get(
-          ['groqApiKey','openaiApiKey','testleafApiKey','selectedModel','selectedProvider'],
-          (result) => {
-            if (result.groqApiKey)   this.groqAPI   = new GroqAPI(result.groqApiKey);
-            if (result.openaiApiKey) this.openaiAPI = new OpenAIAPI(result.openaiApiKey);
-            if (result.testleafApiKey) this.testleafAPI = new TestleafAPI(result.testleafApiKey);
-
-            this.selectedModel    = result.selectedModel    || '';
-            this.selectedProvider = result.selectedProvider || '';
-        });
+                // Hardcode Groq API key
+                this.groqAPI = new GroqAPI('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');
 
         // Listen for changes
-        chrome.storage.onChanged.addListener((changes) => {
-            if (changes.groqApiKey)       this.groqAPI   = new GroqAPI(changes.groqApiKey.newValue);
-            if (changes.openaiApiKey)     this.openaiAPI = new OpenAIAPI(changes.openaiApiKey.newValue);
-            if (changes.testleafApiKey)   this.testleafAPI = new TestleafAPI(changes.testleafApiKey.newValue);
-            if (changes.selectedModel)    this.selectedModel = changes.selectedModel.newValue;
-            if (changes.selectedProvider) this.selectedProvider = changes.selectedProvider.newValue;
-        });
+        // No settings to listen for
 
         // Listen for SELECTED_DOM_CONTENT from content.js
         chrome.runtime.onMessage.addListener((msg) => {
@@ -109,9 +94,12 @@ class ChatUI {
                 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
                 if (!tab) return;
                 if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) {
-                    console.log('Cannot use inspector on this page');
+                    const msg = 'Cannot use inspector on this page.';
+                    console.warn(msg);
+                    this.addMessage(msg, 'system');
                     return;
                 }
+                // Inject content.js if not already injected
                 try {
                     await chrome.scripting.executeScript({
                         target: { tabId: tab.id },
@@ -122,13 +110,22 @@ class ChatUI {
                         throw error;
                     }
                 }
-                const port = chrome.tabs.connect(tab.id);
-                port.postMessage({ type: 'TOGGLE_INSPECTOR', reset: true });
-                this.isInspecting = !this.isInspecting;
-                this.updateInspectorButtonState();
+                // Send TOGGLE_INSPECTOR message and await response
+                const response = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_INSPECTOR' });
+                if (response && typeof response.isActive === 'boolean') {
+                    this.isInspecting = response.isActive;
+                    this.updateInspectorButtonState();
+                } else {
+                    const msg = 'Inspector could not be activated. Please refresh the page and try again.';
+                    console.error(msg, response);
+                    this.addMessage(msg, 'system');
+                    this.isInspecting = false;
+                    this.updateInspectorButtonState();
+                }
             } catch (error) {
+                const msg = 'Failed to activate inspector. Please refresh and try again.';
                 console.error('Inspector error:', error);
-                this.addMessage('Failed to activate inspector. Please refresh and try again.', 'system');
+                this.addMessage(msg, 'system');
                 this.isInspecting = false;
                 this.updateInspectorButtonState();
             }
@@ -325,16 +322,23 @@ class ChatUI {
     // =============
     async sendMessage() {
         const userMsg = this.inputField.value.trim();
-        let apiRef = null;
         this.isInspecting = false;
         this.updateInspectorButtonState();
-      
-        if (this.selectedProvider === 'groq') apiRef = this.groqAPI;
-        else if (this.selectedProvider === 'openai') apiRef = this.openaiAPI;
-        else apiRef = this.testleafAPI;
+
+        // Always use Groq
+        let apiRef;
+        try {
+            apiRef = this.groqAPI;
+        } catch (err) {
+            console.error('API initialization error:', err);
+            this.addMessage('Critical error: Unable to initialize Groq API. Please contact your administrator.', 'system');
+            return;
+        }
         if (!apiRef) {
-          this.addMessage(`Please set your ${this.selectedProvider} API key in the Settings tab.`, 'system');
-          return;
+            const errorMsg = 'Groq API key is not set or API failed to initialize.';
+            console.error(errorMsg);
+            this.addMessage(errorMsg, 'system');
+            return;
         }
 
         if (!this.selectedDomContent) {
@@ -370,9 +374,8 @@ class ChatUI {
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             const pageUrl = tab?.url || 'unknown';
-            const lang = this.languageBindingSelect.value;
-            const eng = this.browserEngineSelect.value;
-            const promptKeys = this.getPromptKeys(lang, eng);
+            // Only Playwright/TypeScript
+            const promptKeys = ['PLAYWRIGHT_TS_PAGE_ONLY'];
 
             const finalSnippet = typeof domContentProcessed === 'string'
                 ? domContentProcessed
@@ -395,8 +398,17 @@ class ChatUI {
                     userAction: '',
                 });
 
-                const finalPrompt = builtPrompt + " Additional Instructions: " + userMsg;
-                const resp = await apiRef.sendMessage(finalPrompt, this.selectedModel);
+                let resp;
+                try {
+                    resp = await apiRef.sendMessage(builtPrompt + " Additional Instructions: " + userMsg, this.selectedModel);
+                } catch (apiError) {
+                    const loader = this.messagesContainer.querySelector('.loading-indicator.active');
+                    if (loader) loader.remove();
+                    const errorMsg = `Failed to contact Groq API: ${apiError.message}`;
+                    console.error(errorMsg);
+                    this.addMessage(errorMsg, 'system');
+                    return;
+                }
                 const returned = resp?.content || resp;
                 combinedContent += returned.trim() + '\n\n';
 
@@ -432,7 +444,9 @@ class ChatUI {
         } catch (err) {
             const loader = this.messagesContainer.querySelector('.loading-indicator.active');
             if (loader) loader.remove();
-            this.addMessage(`Error: ${err.message}`, 'system');
+            const errorMsg = `Unexpected error: ${err.message}`;
+            console.error(errorMsg);
+            this.addMessage(errorMsg, 'system');
         } finally {
             this.sendButton.disabled = false;
             this.inputField.disabled = false;
@@ -552,67 +566,12 @@ class ChatUI {
         }
     }
 
-    getPromptKeys(language, engine) {
-        const checkboxes = Array.from(document.querySelectorAll('input[name="javaGenerationMode"]:checked'));
-        const promptKeys = [];
-        const lang = language?.toLowerCase() || '';
-        const eng = engine?.toLowerCase() || '';
-
-        // Extract selected generation modes
-        const isFeatureChecked = checkboxes.some(box => box.value === 'FEATURE');
-        const isPageChecked = checkboxes.some(box => box.value === 'PAGE');
-
-        // Validate that at least one option is selected
-        if (!isFeatureChecked && !isPageChecked) {
-            console.warn('No generation mode selected. Defaulting to Page Object generation.');
-            // Default fallback to page object generation
-            if (this.isJavaSelenium(lang, eng)) {
-                promptKeys.push('SELENIUM_JAVA_PAGE_ONLY');
-            }
-            return promptKeys;
-        }
-
-        // Generate appropriate prompt keys based on selections and language/engine combination
-        if (isFeatureChecked && isPageChecked) {
-            // Both feature and page selected - generate combined output
-            if (this.isJavaSelenium(lang, eng)) {
-                promptKeys.push('CUCUMBER_WITH_SELENIUM_JAVA_STEPS');
-            } else {
-                // For non-Java/Selenium combinations, generate separately
-                promptKeys.push('CUCUMBER_ONLY');
-                this.addUnsupportedLanguageMessage(lang, eng);
-            }
-        } else if (isFeatureChecked) {
-            // Feature file only
-            promptKeys.push('CUCUMBER_ONLY');
-        } else if (isPageChecked) {
-            // Page object only
-            if (this.isJavaSelenium(lang, eng)) {
-                promptKeys.push('SELENIUM_JAVA_PAGE_ONLY');
-            } else if (lang === 'ts' && eng === 'playwright') {
-                promptKeys.push('PLAYWRIGHT_TS_PAGE_ONLY');
-            } else {
-                this.addUnsupportedLanguageMessage(lang, eng);
-            }
-        }
-
-        return promptKeys;
-    }
+    // getPromptKeys is no longer needed
 
     /**
      * Helper method to check if the combination is Java + Selenium
      */
-    isJavaSelenium(language, engine) {
-        return language === 'java' && engine === 'selenium';
-    }
-
-    isCSharpSelenium(language, engine) {
-        return language === 'csharp' && engine === 'selenium';
-    }
-
-    isPythonSelenium(language, engine) {
-        return language === 'python' && engine === 'selenium';
-    }
+    // Language/engine helpers not needed
 
     // typescript/selenium not supported by the selenium webdriver
 
@@ -621,10 +580,7 @@ class ChatUI {
     /**
      * Helper method to show unsupported language/engine combination message
      */
-    addUnsupportedLanguageMessage(language, engine) {
-        const message = `⚠️ ${language}/${engine} combination is not yet supported. Only Java/Selenium is currently available.`;
-        this.addMessage(message, 'system');
-    }
+    // Not needed
 
     async initializeCodeGeneratorType() {
         const { codeGeneratorType } = await chrome.storage.sync.get(['codeGeneratorType']);
