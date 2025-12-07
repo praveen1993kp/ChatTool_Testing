@@ -82,6 +82,50 @@ export const DEFAULT_PROMPTS = {
   `,
 
   /**
+   * Playwright TypeScript Test File Only Prompt
+   * Generates full Playwright test files (multiple tests/scenarios allowed)
+   */
+  PLAYWRIGHT_TS_TEST_ONLY: `
+    Instructions:
+    - Generate ONLY Playwright TypeScript test file(s). Do NOT generate Page Object classes.
+    - Use @playwright/test, fixtures, and TypeScript types where appropriate.
+    - Create test suites and multiple test cases (use \`test.describe\` and \`test()\` blocks) based on the provided DOM and user instructions.
+    - Use meaningful test names and include selectors directly (prefer data-* or robust selectors when possible).
+    - Include setup and teardown using Playwright fixtures if required.
+    - Add comments for any complex validations and keep tests readable and maintainable.
+
+    Context:
+    DOM:
+    \`\`\`html
+    \${domContent}
+    \`\`\`
+
+    Example:
+    \`\`\`typescript
+    import { test, expect } from '@playwright/test';
+
+    test.describe('Login flow', () => {
+      test('should login with valid credentials', async ({ page }) => {
+        await page.goto('http://example.com');
+        await page.fill('#username', 'sample');
+        await page.fill('#password', 'pass');
+        await page.click('button[type="submit"]');
+        await expect(page.locator('.dashboard')).toBeVisible();
+      });
+    });
+    \`\`\`
+
+    Persona:
+    - Audience: Automation engineers using Playwright + TypeScript who want ready-to-run test files.
+
+    Output Format:
+    - A single .ts test file containing one or more test.describe groups (ready to run with Playwright).
+
+    Tone:
+    - Professional, executable, and focused on clarity and reliability.
+  `,
+
+  /**
    * Cucumber Feature File Only Prompt
    */
   CUCUMBER_ONLY: `

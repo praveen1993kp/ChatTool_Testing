@@ -81,6 +81,43 @@ class ChatUI {
 
         // Send button
         this.sendButton.addEventListener('click', () => this.sendMessage());
+        // Select whole page button (new)
+        const selectPageBtn = document.getElementById('selectPageButton');
+        if (selectPageBtn) {
+            selectPageBtn.addEventListener('click', async () => {
+                try {
+                    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                    if (!tab) return;
+                    if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) {
+                        const msg = 'Cannot capture page DOM for this page.';
+                        console.warn(msg);
+                        this.addMessage(msg, 'system');
+                        return;
+                    }
+                    const result = await chrome.scripting.executeScript({
+                        target: { tabId: tab.id },
+                        function: () => {
+                            const clone = document.documentElement.cloneNode(true);
+                            const scripts = clone.getElementsByTagName('script');
+                            while (scripts.length > 0) scripts[0].parentNode.removeChild(scripts[0]);
+                            const serializer = new XMLSerializer();
+                            return serializer.serializeToString(clone);
+                        }
+                    });
+                    const dom = result?.[0]?.result || '';
+                    if (dom) {
+                        this.selectedDomContent = dom;
+                        this.inspectorButton.classList.add('has-content');
+                        this.addMessage('Selected full page DOM as context for generation.', 'system');
+                    } else {
+                        this.addMessage('Failed to capture full page DOM.', 'system');
+                    }
+                } catch (err) {
+                    console.error('Select page error:', err);
+                    this.addMessage('Failed to capture page DOM. See console for details.', 'system');
+                }
+            });
+        }
         this.inputField.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -374,12 +411,39 @@ class ChatUI {
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             const pageUrl = tab?.url || 'unknown';
-            // Only Playwright/TypeScript
-            const promptKeys = ['PLAYWRIGHT_TS_PAGE_ONLY'];
+            // Only Playwright/TypeScript - generate test files
+            const promptKeys = ['PLAYWRIGHT_TS_TEST_ONLY'];
 
-            const finalSnippet = typeof domContentProcessed === 'string'
-                ? domContentProcessed
-                : JSON.stringify(domContentProcessed, null, 2);
+            let finalSnippet;
+            if (this.selectedDomContent) {
+                finalSnippet = typeof domContentProcessed === 'string'
+                    ? domContentProcessed
+                    : JSON.stringify(domContentProcessed, null, 2);
+            } else {
+                // No selection — fetch full page DOM so user can generate tests for whole page
+                try {
+                    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                    const result = await chrome.scripting.executeScript({
+                        target: { tabId: tab.id },
+                        function: () => {
+                            const clone = document.documentElement.cloneNode(true);
+                            // Remove scripts
+                            const scripts = clone.getElementsByTagName('script');
+                            while (scripts.length > 0) scripts[0].parentNode.removeChild(scripts[0]);
+                            const serializer = new XMLSerializer();
+                            return serializer.serializeToString(clone);
+                        }
+                    });
+                    finalSnippet = result?.[0]?.result || '';
+                } catch (e) {
+                    console.error('Failed to capture full page DOM:', e);
+                    this.addMessage('Failed to capture full page DOM. Please select elements or retry.', 'system');
+                    this.sendButton.disabled = false;
+                    this.inputField.disabled = false;
+                    this.sendButton.innerHTML = 'Generate';
+                    return;
+                }
+            }
 
             this.sendButton.disabled = true;
             this.inputField.disabled = true;
@@ -419,9 +483,19 @@ class ChatUI {
             const loader = this.messagesContainer.querySelector('.loading-indicator.active');
             if (loader) loader.remove();
 
-            this.addMessageWithMetadata(combinedContent.trim(), 'assistant', {
+            // Quick validation: ensure the generated content looks like Playwright TS tests
+            const generated = combinedContent.trim();
+            const validation = this.validatePlaywrightTest(generated);
+            if (!validation.passed) {
+                const warnMsg = `Validation warning: ${validation.reason}`;
+                console.warn(warnMsg);
+                this.addMessage(warnMsg, 'system');
+            }
+
+            this.addMessageWithMetadata(generated, 'assistant', {
                 inputTokens: totalInputTokens,
-                outputTokens: totalOutputTokens
+                outputTokens: totalOutputTokens,
+                validationPassed: validation.passed
             });
 
             this.selectedDomContent = null;
@@ -537,6 +611,7 @@ class ChatUI {
         details.innerHTML = `
           <div class="metadata-row"><span>Input Tokens:</span><span>${metadata.inputTokens}</span></div>
           <div class="metadata-row"><span>Output Tokens:</span><span>${metadata.outputTokens}</span></div>
+                    <div class="metadata-row"><span>Validation:</span><span>${metadata.validationPassed ? 'Passed' : 'Failed'}</span></div>
         `;
         metaContainer.appendChild(details);
         container.appendChild(metaContainer);
@@ -564,6 +639,17 @@ class ChatUI {
                 <span>Inspect</span>
             `;
         }
+    }
+
+    // Lightweight validation for generated Playwright TypeScript tests
+    validatePlaywrightTest(code) {
+        if (!code || typeof code !== 'string') return { passed: false, reason: 'Empty output' };
+        const hasImport = /from\s+['"]@playwright\/test['"]/.test(code) || /import\s+\{\s*test/.test(code);
+        const hasTest = /\btest\s*\(|\btest\.describe\s*\(/.test(code);
+        if (!hasImport && !hasTest) return { passed: false, reason: 'No Playwright import or test() found' };
+        if (!hasImport) return { passed: false, reason: 'Missing Playwright import statement' };
+        if (!hasTest) return { passed: false, reason: 'No test() or test.describe() blocks found' };
+        return { passed: true };
     }
 
     // getPromptKeys is no longer needed
